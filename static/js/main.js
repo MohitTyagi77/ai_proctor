@@ -15,6 +15,10 @@ const voiceStatusText = document.getElementById('voiceStatus');
 const connectionStatus = document.getElementById('connectionStatus');
 const toggleLogBtn = document.getElementById('toggleLogBtn');
 const sidebar = document.getElementById('sidebar');
+const sessionIdText = document.getElementById('sessionIdText');
+const downloadReportBtn = document.getElementById('downloadReportBtn');
+
+let activeSessionId = null;
 
 const radius = circle.r.baseVal.value;
 const circumference = radius * 2 * Math.PI;
@@ -129,6 +133,12 @@ socket.on('connect', () => {
     statusText.textContent = 'Monitoring';
 });
 
+socket.on('session_started', (payload) => {
+    activeSessionId = payload.session_id;
+    sessionIdText.textContent = `Session: ${activeSessionId}`;
+    addLog(`Session ${activeSessionId} started`, false);
+});
+
 socket.on('disconnect', () => {
     connectionStatus.textContent = 'Disconnected';
     connectionStatus.style.background = 'var(--danger-color)';
@@ -137,6 +147,11 @@ socket.on('disconnect', () => {
 
 socket.on('proctor_result', (data) => {
     setProgress(data.trust_score);
+
+    if (data.session_id && !activeSessionId) {
+        activeSessionId = data.session_id;
+        sessionIdText.textContent = `Session: ${activeSessionId}`;
+    }
 
     faceCountText.textContent = `Faces: ${data.face_count}`;
     eyesCountText.textContent = `Eyes: ${data.eyes_detected || 0}`;
@@ -159,6 +174,17 @@ socket.on('proctor_result', (data) => {
         statusText.textContent = 'Monitoring';
         statusText.style.color = 'var(--text-primary)';
     }
+});
+
+downloadReportBtn.addEventListener('click', () => {
+    if (!activeSessionId) {
+        addLog('Session not ready yet for report export', false);
+        return;
+    }
+
+    const reportUrl = `/api/session/${activeSessionId}/report?format=csv`;
+    window.open(reportUrl, '_blank');
+    addLog(`Exported report for session ${activeSessionId}`, false);
 });
 
 toggleLogBtn.addEventListener('click', () => {
