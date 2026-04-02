@@ -10,15 +10,15 @@ const alertList = document.getElementById('alertList');
 const logContainer = document.getElementById('logContainer');
 const statusText = document.getElementById('statusText');
 const faceCountText = document.getElementById('faceCount');
-const eyesCountText = document.getElementById('eyesCount');
-const voiceStatusText = document.getElementById('voiceStatus');
 const connectionStatus = document.getElementById('connectionStatus');
 const toggleLogBtn = document.getElementById('toggleLogBtn');
 const sidebar = document.getElementById('sidebar');
 const sessionIdText = document.getElementById('sessionIdText');
 const downloadReportBtn = document.getElementById('downloadReportBtn');
+const initState = document.getElementById('initState');
 
 let activeSessionId = null;
+let isFrameLoopActive = false;
 
 const radius = circle.r.baseVal.value;
 const circumference = radius * 2 * Math.PI;
@@ -29,8 +29,6 @@ circle.style.strokeDashoffset = 0;
 const infractionText = {
     multiple_faces: 'Multiple faces detected',
     no_face: 'Candidate not visible',
-    eyes_closed: 'Eyes closed for prolonged period',
-    voice_detected: 'Voice/noise detected from device',
 };
 
 function setProgress(percent) {
@@ -47,10 +45,10 @@ function setProgress(percent) {
     }
 }
 
-function updateAlertList(activeInfractions = []) {
+function updateAlertList(events = []) {
     alertList.innerHTML = '';
 
-    if (!activeInfractions.length) {
+    if (!events.length) {
         const li = document.createElement('li');
         li.className = 'muted';
         li.textContent = 'No active alerts';
@@ -58,17 +56,19 @@ function updateAlertList(activeInfractions = []) {
         return;
     }
 
-    activeInfractions.forEach((type) => {
+    events.forEach((event) => {
         const li = document.createElement('li');
-        li.textContent = infractionText[type] || type;
+        const label = infractionText[event.type] || event.type;
+        const when = new Date(event.timestamp).toLocaleTimeString();
+        li.textContent = `${label} (${when})`;
         alertList.append(li);
     });
 }
 
-function addLog(message, isViolation) {
+function addLog(message, isViolation, timestamp = new Date()) {
     const div = document.createElement('div');
     div.className = `log-entry ${isViolation ? 'violation' : ''}`;
-    const time = new Date().toLocaleTimeString();
+    const time = new Date(timestamp).toLocaleTimeString();
     div.textContent = `[${time}] ${message}`;
     logContainer.prepend(div);
 
@@ -77,60 +77,49 @@ function addLog(message, isViolation) {
     }
 }
 
-// Webcam stream
-navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
-    .then((stream) => {
+function setInitializationState(text, type = 'warn') {
+    initState.textContent = text;
+    initState.className = `chip chip-${type}`;
+}
+
+function startFrameLoop() {
+    if (isFrameLoopActive) return;
+    isFrameLoopActive = true;
+
+    const sendFrame = () => {
+        if (!isFrameLoopActive) return;
+
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            socket.emit('video_frame', { image: canvas.toDataURL('image/jpeg', 0.55) });
+        }
+
+        setTimeout(sendFrame, 400);
+    };
+
+    sendFrame();
+}
+
+async function initializeVideo() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
         video.srcObject = stream;
+        setInitializationState('Camera ready', 'ok');
+        startFrameLoop();
+    } catch (err) {
+        statusText.textContent = 'No Face Detected';
+        setInitializationState('Camera unavailable', 'error');
+        addLog('Camera unavailable. Enable camera permission and refresh.', true);
+    }
+}
 
-        setInterval(() => {
-            if (video.readyState === video.HAVE_ENOUGH_DATA) {
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
-                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-                const dataURL = canvas.toDataURL('image/jpeg', 0.55);
-                socket.emit('video_frame', { image: dataURL });
-            }
-        }, 400);
-    })
-    .catch((err) => {
-        console.error('Error accessing webcam:', err);
-        statusText.textContent = 'Camera access denied';
-        addLog('Camera access denied', true);
-    });
-
-// Microphone-based voice/noise detection.
-navigator.mediaDevices.getUserMedia({ audio: true })
-    .then((stream) => {
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const source = audioContext.createMediaStreamSource(stream);
-        const analyser = audioContext.createAnalyser();
-
-        analyser.fftSize = 1024;
-        source.connect(analyser);
-
-        const dataArray = new Uint8Array(analyser.frequencyBinCount);
-        setInterval(() => {
-            analyser.getByteFrequencyData(dataArray);
-            const average = dataArray.reduce((sum, value) => sum + value, 0) / dataArray.length;
-            // conservative threshold to avoid fan noise; tune as needed.
-            const voiceDetected = average > 28;
-            socket.emit('voice_activity', {
-                voice_detected: voiceDetected,
-                loudness: Number(average.toFixed(2)),
-            });
-        }, 800);
-    })
-    .catch((err) => {
-        console.warn('Microphone unavailable:', err);
-        voiceStatusText.textContent = 'Voice: Unavailable';
-        addLog('Microphone unavailable, voice monitoring disabled', false);
-    });
+initializeVideo();
 
 socket.on('connect', () => {
     connectionStatus.textContent = 'Live';
     connectionStatus.style.background = 'var(--success-color)';
-    statusText.textContent = 'Monitoring';
 });
 
 socket.on('session_started', (payload) => {
@@ -142,7 +131,11 @@ socket.on('session_started', (payload) => {
 socket.on('disconnect', () => {
     connectionStatus.textContent = 'Disconnected';
     connectionStatus.style.background = 'var(--danger-color)';
-    statusText.textContent = 'Connection lost';
+    statusText.textContent = 'No Face Detected';
+});
+
+socket.on('processing_error', (payload) => {
+    addLog(payload.message || 'Frame processing error', true);
 });
 
 socket.on('proctor_result', (data) => {
@@ -154,24 +147,19 @@ socket.on('proctor_result', (data) => {
     }
 
     faceCountText.textContent = `Faces: ${data.face_count}`;
-    eyesCountText.textContent = `Eyes: ${data.eyes_detected || 0}`;
-    voiceStatusText.textContent = `Voice: ${data.voice_detected ? 'Detected' : 'Quiet'}`;
+    statusText.textContent = data.status || 'Monitoring Active';
 
-    const activeInfractions = data.active_infractions || [];
-    updateAlertList(activeInfractions);
+    const events = data.infraction_events || [];
+    updateAlertList(events);
 
-    if (activeInfractions.length) {
-        const firstType = activeInfractions[0];
-        const msg = infractionText[firstType] || 'Infraction detected';
-
+    if (events.length) {
+        const msg = infractionText[events[0].type] || 'Infraction detected';
         alertOverlay.style.opacity = 1;
         alertMessage.textContent = msg;
-        statusText.textContent = 'Action required';
         statusText.style.color = 'var(--danger-color)';
-        addLog(msg, true);
+        addLog(msg, true, data.timestamp);
     } else {
         alertOverlay.style.opacity = 0;
-        statusText.textContent = 'Monitoring';
         statusText.style.color = 'var(--text-primary)';
     }
 });
@@ -182,8 +170,7 @@ downloadReportBtn.addEventListener('click', () => {
         return;
     }
 
-    const reportUrl = `/api/session/${activeSessionId}/report?format=csv`;
-    window.open(reportUrl, '_blank');
+    window.open(`/api/session/${activeSessionId}/report?format=csv`, '_blank');
     addLog(`Exported report for session ${activeSessionId}`, false);
 });
 
