@@ -83,6 +83,10 @@ body {
     display: none;
 }
 
+.ghost-btn.always-visible {
+    display: inline-block;
+}
+
 .video-section {
     background: rgba(2, 6, 23, 0.55);
     border-radius: 1rem;
