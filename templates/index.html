@@ -16,7 +16,7 @@
             <header class="top-bar">
                 <div>
                     <h1>AI Proctoring System</h1>
-                    <p class="header-subtitle">Real-time face, eye, voice and trust-score monitoring</p>
+                    <p class="header-subtitle">Real-time monitoring for exam integrity</p>
                     <p class="header-subtitle" id="sessionIdText">Session: Pending...</p>
                 </div>
                 <div class="header-actions">
@@ -27,6 +27,10 @@
             </header>
 
             <section class="video-section">
+                <div class="section-title-row">
+                    <h2>Live Video Feed</h2>
+                    <span id="initState" class="chip chip-warn">Initializing camera...</span>
+                </div>
                 <div class="video-container">
                     <video id="videoElement" autoplay playsinline muted></video>
                     <canvas id="videoCanvas" style="display:none;"></canvas>
@@ -38,7 +42,7 @@
 
             <section class="metrics-panel">
                 <div class="metric-card trust-card">
-                    <h3>Proctor Score</h3>
+                    <h3>Trust Score</h3>
                     <div class="score-display">
                         <svg class="progress-ring" width="120" height="120">
                             <circle class="progress-ring__circle" stroke="white" stroke-width="8" fill="transparent" r="52"
@@ -48,14 +52,12 @@
                     </div>
                 </div>
                 <div class="metric-card info-card">
-                    <h3>Session Status</h3>
-                    <p id="statusText">Initializing...</p>
+                    <h3>Status</h3>
+                    <p id="statusText">Monitoring Active</p>
                     <p class="sub-text" id="faceCount">Faces: 0</p>
-                    <p class="sub-text" id="eyesCount">Eyes: 0</p>
-                    <p class="sub-text" id="voiceStatus">Voice: Quiet</p>
                 </div>
                 <div class="metric-card info-card">
-                    <h3>Active Alerts</h3>
+                    <h3>Real-time Alerts</h3>
                     <ul id="alertList" class="alert-list">
                         <li class="muted">No active alerts</li>
                     </ul>

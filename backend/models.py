@@ -13,12 +13,7 @@ class ProctorSession(db.Model):
     ended_at = db.Column(db.DateTime, nullable=True)
     final_trust_score = db.Column(db.Float, default=100.0, nullable=False)
 
-    infractions = db.relationship(
-        'Infraction',
-        backref='session',
-        lazy=True,
-        cascade='all, delete-orphan',
-    )
+    infractions = db.relationship('Infraction', backref='session', lazy=True, cascade='all, delete-orphan')
 
     def to_dict(self):
         return {
@@ -32,12 +27,7 @@ class ProctorSession(db.Model):
 
 class Infraction(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    session_id = db.Column(
-        db.Integer,
-        db.ForeignKey('proctor_session.id'),
-        nullable=False,
-        index=True,
-    )
+    session_id = db.Column(db.Integer, db.ForeignKey('proctor_session.id'), nullable=False, index=True)
     timestamp = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     type = db.Column(db.String(50), nullable=False)
     trust_score_impact = db.Column(db.Float, nullable=False)
